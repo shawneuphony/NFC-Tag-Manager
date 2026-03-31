@@ -1,168 +1,82 @@
-// src/features/write/hooks/useWriteFlow.ts
-import { useState, useCallback } from 'react';
-import { WriteState, PayloadType, PayloadData, WriteOptions } from '../types';
-import * as Haptics from 'expo-haptics';
-import { Platform } from 'react-native';
+/**
+ * useWriteFlow
+ * Location: src/features/write/hooks/useWriteFlow.ts
+ *
+ * Key fixes:
+ * - startWrite() immediately calls NFCService.writeNdef(), which blocks until
+ *   the user taps a tag. No separate "tap button" needed — write fires on tap.
+ * - lastPayload is stored in a ref so "Write Same Payload" always has access
+ *   to it without stale closure issues.
+ * - writeSamePayload() reads lastPayload and calls startWrite() directly.
+ */
+import { useState, useCallback, useRef } from 'react';
+import NFCService from '../../services/NFCService';
+import { encodeNdefPayload } from '../../services/NdefEncoder';
+import type { NdefPayload } from '../../services/NdefEncoder';
 
-const initialPayloadData: PayloadData = {
-  message: '',
-  language: 'en'
-};
+export type WriteStatus = 'idle' | 'waiting' | 'writing' | 'success' | 'error';
 
-export const useWriteFlow = () => {
-  const [state, setState] = useState<WriteState>({
-    currentStep: 1,
-    payloadType: 'text',
-    payloadData: initialPayloadData,
-    options: {
-      lockTag: false,
-      passwordProtect: false,
-      batchMode: true,
-    },
-    batchCount: 0,
+interface WriteFlowState {
+  status: WriteStatus;
+  error: string | null;
+}
+
+export function useWriteFlow() {
+  const [state, setState] = useState<WriteFlowState>({
+    status: 'idle',
+    error: null,
   });
 
-  const setCurrentStep = useCallback((step: 1 | 2 | 3 | 4) => {
-    setState(prev => ({ ...prev, currentStep: step }));
-  }, []);
+  // Persist the last payload in a ref so "Write Same" never has stale closure issues
+  const lastPayloadRef = useRef<NdefPayload | null>(null);
 
-  const setPayloadType = useCallback((type: PayloadType) => {
-    // Reset payload data when type changes
-    let newPayloadData: PayloadData;
-    switch (type) {
-      case 'text':
-        newPayloadData = { message: '', language: 'en' };
-        break;
-      case 'url':
-        newPayloadData = { url: '', scheme: 'https://' };
-        break;
-      case 'vcard':
-        newPayloadData = { name: '', phone: '', email: '' };
-        break;
-      case 'mime':
-        newPayloadData = { mimeType: 'application/json', data: '' };
-        break;
-      case 'wifi':
-        newPayloadData = { ssid: '', password: '', security: 'WPA2' };
-        break;
-      case 'raw':
-        newPayloadData = { hex: '' };
-        break;
-      default:
-        newPayloadData = { message: '', language: 'en' };
+  const _doWrite = useCallback(async (payload: NdefPayload): Promise<boolean> => {
+    lastPayloadRef.current = payload;
+    // 'waiting' = NFC stack is active, waiting for user to tap tag
+    setState({ status: 'waiting', error: null });
+    try {
+      const records = encodeNdefPayload(payload);
+      // This call blocks until the tag is physically tapped
+      await NFCService.writeNdef(records);
+      setState({ status: 'success', error: null });
+      return true;
+    } catch (err: any) {
+      const message = err?.message ?? 'Write failed';
+      setState({ status: 'error', error: message });
+      return false;
     }
-    
-    setState(prev => ({ 
-      ...prev, 
-      payloadType: type,
-      payloadData: newPayloadData 
-    }));
   }, []);
 
-  const updatePayloadData = useCallback((data: Partial<PayloadData>) => {
-    setState(prev => ({
-      ...prev,
-      payloadData: { ...prev.payloadData, ...data }
-    }));
-  }, []);
+  const startWrite = useCallback(
+    (payload: NdefPayload) => _doWrite(payload),
+    [_doWrite],
+  );
 
-  const updateOptions = useCallback((options: Partial<WriteOptions>) => {
-    setState(prev => ({
-      ...prev,
-      options: { ...prev.options, ...options }
-    }));
-  }, []);
+  /**
+   * Re-runs the write with the exact same payload as the previous write.
+   * This powers the "Write Same Payload" button on the success screen.
+   */
+  const writeSamePayload = useCallback(async (): Promise<boolean> => {
+    const payload = lastPayloadRef.current;
+    if (!payload) return false;
+    return _doWrite(payload);
+  }, [_doWrite]);
 
-  const incrementBatchCount = useCallback(() => {
-    setState(prev => ({
-      ...prev,
-      batchCount: prev.batchCount + 1
-    }));
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-  }, []);
-
-  const resetBatchCount = useCallback(() => {
-    setState(prev => ({ ...prev, batchCount: 0 }));
+  const cancelWrite = useCallback(async () => {
+    await NFCService.cancelScan();
+    setState({ status: 'idle', error: null });
   }, []);
 
   const reset = useCallback(() => {
-    setState({
-      currentStep: 1,
-      payloadType: 'text',
-      payloadData: initialPayloadData,
-      options: {
-        lockTag: false,
-        passwordProtect: false,
-        batchMode: true,
-      },
-      batchCount: 0,
-    });
+    setState({ status: 'idle', error: null });
   }, []);
 
-  // Calculate NDEF payload size (simplified)
-  const calculatePayloadSize = useCallback(() => {
-    const encoder = new TextEncoder();
-    let rawData = '';
-    
-    switch (state.payloadType) {
-      case 'text':
-        rawData = (state.payloadData as any).message || '';
-        break;
-      case 'url':
-        rawData = (state.payloadData as any).url || '';
-        break;
-      case 'vcard':
-        const vcard = (state.payloadData as any);
-        rawData = `BEGIN:VCARD\nVERSION:3.0\nFN:${vcard.name || ''}\n${vcard.phone ? `TEL:${vcard.phone}\n` : ''}${vcard.email ? `EMAIL:${vcard.email}\n` : ''}END:VCARD`;
-        break;
-      case 'wifi':
-        const wifi = (state.payloadData as any);
-        rawData = `WIFI:S:${wifi.ssid || ''};T:${wifi.security || 'WPA2'};P:${wifi.password || ''};;`;
-        break;
-      default:
-        rawData = '';
-    }
-    
-    const bytes = encoder.encode(rawData).length + 4; // +4 for NDEF header
-    const maxSize = 540; // Typical NTAG215 capacity
-    return { bytes, maxSize, percentage: Math.min(100, Math.round((bytes / maxSize) * 100)) };
-  }, [state.payloadType, state.payloadData]);
-
-  // Simulate writing to tag
-  const writeToTag = useCallback(async () => {
-    try {
-      // This will be replaced with actual NFC write logic
-      console.log('Writing to tag:', {
-        type: state.payloadType,
-        data: state.payloadData,
-        options: state.options
-      });
-      
-      // Simulate NFC write delay
-      await new Promise(resolve => setTimeout(resolve, 500));
-      
-      if (state.options.batchMode) {
-        incrementBatchCount();
-      } else {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      }
-      
-      return { success: true };
-    } catch (error) {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      return { success: false, error };
-    }
-  }, [state, incrementBatchCount]);
-
   return {
-    state,
-    setCurrentStep,
-    setPayloadType,
-    updatePayloadData,
-    updateOptions,
-    writeToTag,
+    status: state.status,
+    error: state.error,
+    startWrite,
+    writeSamePayload,
+    cancelWrite,
     reset,
-    calculatePayloadSize,
-    batchCount: state.batchCount,
   };
-};
+}
