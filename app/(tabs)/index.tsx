@@ -1,30 +1,33 @@
-// app/(tabs)/index.tsx (updated)
+// app/(tabs)/index.tsx
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { SafeAreaView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNFC } from '../../src/lib/nfc/NFCProvider';
 import { useTheme } from '../../src/theme/useTheme';
 
 export default function HomeScreen() {
   const router = useRouter();
   const { colors } = useTheme();
-  const { isSupported, isEnabled, isInitialized, checkNFCStatus } = useNFC();
-  const [nfcStatus, setNfcStatus] = useState<'ready' | 'disabled' | 'unsupported'>('ready');
+  const { isSupported, isEnabled, isNativeAvailable, checkNFCStatus } = useNFC();
+  const [nfcStatus, setNfcStatus] = useState<'ready' | 'disabled' | 'unsupported' | 'unavailable'>('unavailable');
 
   useEffect(() => {
     checkNFCStatus();
   }, []);
 
   useEffect(() => {
-    if (!isSupported) {
+    if (!isNativeAvailable) {
+      setNfcStatus('unavailable');
+    } else if (!isSupported) {
       setNfcStatus('unsupported');
     } else if (!isEnabled) {
       setNfcStatus('disabled');
     } else {
       setNfcStatus('ready');
     }
-  }, [isSupported, isEnabled]);
+  }, [isNativeAvailable, isSupported, isEnabled]);
 
   const getNFCStatusBadge = () => {
     switch (nfcStatus) {
@@ -49,22 +52,25 @@ export default function HomeScreen() {
             <Text style={[styles.statusText, { color: colors.danger }]}>NFC Not Supported</Text>
           </View>
         );
+      case 'unavailable':
+        return (
+          <View style={[styles.statusBadge, { backgroundColor: colors.warning + '20' }]}>
+            <Ionicons name="warning-outline" size={12} color={colors.warning} />
+            <Text style={[styles.statusText, { color: colors.warning }]}>Dev Build Required</Text>
+          </View>
+        );
     }
   };
 
+  const isActionable = nfcStatus === 'ready';
+
   const handleScan = () => {
-    if (nfcStatus !== 'ready') {
-      // Show alert or toast
-      return;
-    }
+    if (!isActionable) return;
     router.push('/(tabs)/scan');
   };
 
   const handleWrite = () => {
-    if (nfcStatus !== 'ready') {
-      // Show alert or toast
-      return;
-    }
+    if (!isActionable) return;
     router.push('/(tabs)/write');
   };
 
@@ -74,42 +80,48 @@ export default function HomeScreen() {
         <Text style={[styles.title, { color: colors.textPrimary }]}>NFC Tag Manager</Text>
         {getNFCStatusBadge()}
       </View>
-      
+
+      {nfcStatus === 'unavailable' && (
+        <View style={[styles.devBanner, { backgroundColor: colors.warning + '18', borderColor: colors.warning + '40' }]}>
+          <Ionicons name="construct-outline" size={16} color={colors.warning} />
+          <Text style={[styles.devBannerText, { color: colors.warning }]}>
+            NFC requires a development build — not supported in Expo Go.
+          </Text>
+        </View>
+      )}
+
       <View style={styles.content}>
-        {/* Scan FAB */}
         <TouchableOpacity
           style={[
-            styles.fab, 
-            { 
-              backgroundColor: nfcStatus === 'ready' ? colors.info : colors.border,
-              opacity: nfcStatus === 'ready' ? 1 : 0.5
-            }
+            styles.fab,
+            {
+              backgroundColor: isActionable ? colors.info : colors.border,
+              opacity: isActionable ? 1 : 0.5,
+            },
           ]}
           onPress={handleScan}
           activeOpacity={0.9}
-          disabled={nfcStatus !== 'ready'}
+          disabled={!isActionable}
         >
-          <Ionicons name="nfc" size={48} color="#fff" />
+          <Ionicons name="radio-outline" size={48} color="#fff" />
           <Text style={styles.fabText}>Scan Tag</Text>
         </TouchableOpacity>
-        
-        {/* Write Button */}
+
         <TouchableOpacity
           style={[
-            styles.writeButton, 
-            { 
+            styles.writeButton,
+            {
               borderColor: colors.border,
-              opacity: nfcStatus === 'ready' ? 1 : 0.5
-            }
+              opacity: isActionable ? 1 : 0.5,
+            },
           ]}
           onPress={handleWrite}
-          disabled={nfcStatus !== 'ready'}
+          disabled={!isActionable}
         >
           <Ionicons name="create-outline" size={20} color={colors.textPrimary} />
           <Text style={[styles.writeButtonText, { color: colors.textPrimary }]}>Write Tag</Text>
         </TouchableOpacity>
-        
-        {/* Recent Scans Placeholder */}
+
         <View style={styles.recentSection}>
           <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Recent Scans</Text>
           <View style={styles.placeholderContainer}>
@@ -151,6 +163,22 @@ const styles = StyleSheet.create({
   statusText: {
     fontSize: 11,
     fontWeight: '500',
+  },
+  devBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 20,
+    marginBottom: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  devBannerText: {
+    fontSize: 12,
+    flex: 1,
+    lineHeight: 16,
   },
   content: {
     flex: 1,

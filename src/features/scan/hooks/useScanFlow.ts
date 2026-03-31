@@ -1,8 +1,17 @@
 // src/features/scan/hooks/useScanFlow.ts
 import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { NFCService } from '../../../lib/nfc/NFCService';
-import { ScanState } from '../types';
+import { NativeModules } from 'react-native';
+import { ScanState, TagInfo } from '../types';
+
+// Probe NativeModules BEFORE require()'ing react-native-nfc-manager.
+// The package registers a NativeEventEmitter at module scope — if the
+// native module is absent that throws an Invariant Violation which React
+// Fabric re-throws even from inside a try/catch block. Checking
+// NativeModules.NfcManager first lets us bail out cleanly.
+function isNFCNativeModulePresent(): boolean {
+  return !!NativeModules.NfcManager;
+}
 
 export const useScanFlow = () => {
   const [state, setState] = useState<ScanState>({
@@ -10,73 +19,71 @@ export const useScanFlow = () => {
     currentTag: null,
     error: null,
   });
-  
-  const nfcService = useRef(NFCService.getInstance());
+
+  const nfcServiceRef = useRef<any>(null);
   const isScanningRef = useRef(false);
 
   useEffect(() => {
-    // Initialize NFC on mount
-    const initNFC = async () => {
-      await nfcService.current.initialize();
-    };
-    initNFC();
+    if (!isNFCNativeModulePresent()) {
+      // Running in Expo Go or a simulator without the native NFC module.
+      // Set a clear error state so the UI can inform the user gracefully.
+      setState({
+        status: 'error',
+        currentTag: null,
+        error: 'NFC requires a development build. Run expo run:ios or expo run:android.',
+      });
+      return;
+    }
+
+    // Safe to require now — native module confirmed present
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { NFCService } = require('../../../lib/nfc/NFCService');
+    nfcServiceRef.current = NFCService.getInstance();
+    nfcServiceRef.current.initialize();
 
     return () => {
       if (isScanningRef.current) {
-        nfcService.current.cancelScan();
+        nfcServiceRef.current?.cancelScan();
       }
     };
   }, []);
 
   const startScan = useCallback(async () => {
-    if (isScanningRef.current) return;
-    
-    try {
-      // Check if NFC is supported
-      const supported = await nfcService.current.isSupported();
-      if (!supported) {
-        setState({
-          status: 'error',
-          currentTag: null,
-          error: 'NFC is not supported on this device',
-        });
-        return;
-      }
-
-      // Check if NFC is enabled
-      const enabled = await nfcService.current.isEnabled();
-      if (!enabled) {
-        setState({
-          status: 'error',
-          currentTag: null,
-          error: 'Please enable NFC in your device settings',
-        });
-        return;
-      }
-
+    const service = nfcServiceRef.current;
+    if (!service) {
       setState({
-        status: 'scanning',
+        status: 'error',
         currentTag: null,
-        error: null,
+        error: 'NFC requires a development build.',
       });
-      
+      return;
+    }
+
+    if (isScanningRef.current) return;
+
+    try {
+      const supported = await service.isSupported();
+      if (!supported) {
+        setState({ status: 'error', currentTag: null, error: 'NFC is not supported on this device' });
+        return;
+      }
+
+      const enabled = await service.isEnabled();
+      if (!enabled) {
+        setState({ status: 'error', currentTag: null, error: 'Please enable NFC in your device settings' });
+        return;
+      }
+
+      setState({ status: 'scanning', currentTag: null, error: null });
       isScanningRef.current = true;
-      
-      await nfcService.current.startScan(
-        (tag) => {
-          setState({
-            status: 'success',
-            currentTag: tag,
-            error: null,
-          });
+
+      await service.startScan(
+        (tag: TagInfo) => {
+          setState({ status: 'success', currentTag: tag, error: null });
           isScanningRef.current = false;
         },
-        (error) => {
-          setState({
-            status: 'error',
-            currentTag: null,
-            error: error,
-          });
+        (error: string) => {
+          setState({ status: 'error', currentTag: null, error });
           isScanningRef.current = false;
         }
       );
@@ -92,25 +99,22 @@ export const useScanFlow = () => {
 
   const stopScan = useCallback(async () => {
     if (!isScanningRef.current) return;
-    
+
     try {
-      await nfcService.current.cancelScan();
-      isScanningRef.current = false;
+      await nfcServiceRef.current?.cancelScan();
     } catch (error) {
       console.error('Error stopping scan:', error);
+    } finally {
+      isScanningRef.current = false;
+      setState({ status: 'idle', currentTag: null, error: null });
     }
   }, []);
 
   const reset = useCallback(() => {
-    setState({
-      status: 'idle',
-      currentTag: null,
-      error: null,
-    });
+    setState({ status: 'idle', currentTag: null, error: null });
   }, []);
 
   const saveToHistory = useCallback(async (tag: TagInfo, label?: string) => {
-    // This will be implemented with SQLite later
     console.log('Saving to history:', { tag, label });
     await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     return { success: true };

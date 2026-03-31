@@ -1,16 +1,15 @@
 // src/features/write/WriteScreen.tsx
-// In WriteScreen.tsx, add:
-import { TouchableOpacity } from 'react-native'; 
 import React from 'react';
-import { View, Text, StyleSheet, SafeAreaView} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useWriteFlow } from './hooks/useWriteFlow';
+import { useTheme } from '../../theme/useTheme';
 import { StepperBar } from './components/StepperBar';
 import { StepChooseType } from './steps/StepChooseType';
 import { StepCompose } from './steps/StepCompose';
 import { StepOptions } from './steps/StepOptions';
 import { StepTapToWrite } from './steps/StepTapToWrite';
-import { useTheme } from '../../theme/useTheme';
+import { useWriteFlow } from './hooks/useWriteFlow';
 
 export const WriteScreen: React.FC = () => {
   const router = useRouter();
@@ -94,12 +93,10 @@ export const WriteScreen: React.FC = () => {
           Step {state.currentStep} of 4
         </Text>
       </View>
-      
+
       <StepperBar currentStep={state.currentStep} onStepPress={setCurrentStep} />
-      
-      <View style={styles.content}>
-        {renderStep()}
-      </View>
+
+      <View style={styles.content}>{renderStep()}</View>
     </SafeAreaView>
   );
 };

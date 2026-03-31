@@ -75,7 +75,7 @@ export const ScanRing: React.FC<ScanRingProps> = ({ status }) => {
       case 'scanning':
         return <Ionicons name="radio" size={48} color={colors.info} />;
       default:
-        return <Ionicons name="nfc" size={48} color={colors.textSecondary} />;
+        return <Ionicons name="radio-outline" size={48} color={colors.textSecondary} />;
     }
   };
 

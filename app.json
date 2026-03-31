@@ -2,6 +2,7 @@
   "expo": {
     "name": "NFC Tag Manager",
     "slug": "nfc-tag-manager",
+    "scheme": "nfctagmanager",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",

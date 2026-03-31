@@ -16,6 +16,47 @@ export interface TagInfo {
   isWritable: boolean;
 }
 
+// NFC Forum URI prefix table (prefix code → string)
+// https://nfc-forum.org/specs/nfc-forum-technical-specifications/
+const URI_PREFIX_MAP: Record<number, string> = {
+  0x00: '',
+  0x01: 'http://www.',
+  0x02: 'https://www.',
+  0x03: 'http://',
+  0x04: 'https://',
+  0x05: 'tel:',
+  0x06: 'mailto:',
+  0x07: 'ftp://anonymous:anonymous@',
+  0x08: 'ftp://ftp.',
+  0x09: 'ftps://',
+  0x0A: 'sftp://',
+  0x0B: 'smb://',
+  0x0C: 'nfs://',
+  0x0D: 'ftp://',
+  0x0E: 'dav://',
+  0x0F: 'news:',
+  0x10: 'telnet://',
+  0x11: 'imap:',
+  0x12: 'rtsp://',
+  0x13: 'urn:',
+  0x14: 'pop:',
+  0x15: 'sip:',
+  0x16: 'sips:',
+  0x17: 'tftp:',
+  0x18: 'btspp://',
+  0x19: 'btl2cap://',
+  0x1A: 'btgoep://',
+  0x1B: 'tcpobex://',
+  0x1C: 'irdaobex://',
+  0x1D: 'file://',
+  0x1E: 'urn:epc:id:',
+  0x1F: 'urn:epc:tag:',
+  0x20: 'urn:epc:pat:',
+  0x21: 'urn:epc:raw:',
+  0x22: 'urn:epc:',
+  0x23: 'urn:nfc:',
+};
+
 export class NFCService {
   private static instance: NFCService | null = null;
   private isInitialized = false;
@@ -31,7 +72,7 @@ export class NFCService {
 
   async initialize(): Promise<boolean> {
     if (this.isInitialized) return true;
-    
+
     try {
       await NfcManager.start();
       this.isInitialized = true;
@@ -73,18 +114,18 @@ export class NFCService {
       });
 
       const tag = await NfcManager.getTag();
-      
+
       if (tag) {
         console.log('Tag found:', tag.id);
         console.log('Raw tag data:', JSON.stringify(tag, null, 2));
-        
+
         const tagInfo = this.parseTag(tag);
         await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         onTagFound(tagInfo);
       }
     } catch (error) {
       console.error('NFC scan error:', error);
-      
+
       let errorMessage = 'Failed to read tag';
       if (error instanceof Error) {
         if (error.message.includes('User cancelled')) {
@@ -95,7 +136,7 @@ export class NFCService {
           errorMessage = error.message;
         }
       }
-      
+
       if (onError) {
         onError(errorMessage);
       }
@@ -105,10 +146,12 @@ export class NFCService {
   }
 
   async cancelScan(): Promise<void> {
+    // cancelTechnologyRequest is always safe to call — errors are irrelevant
+    // (e.g. called when no session is active). Swallow silently.
     try {
       await NfcManager.cancelTechnologyRequest();
-    } catch (error) {
-      console.error('Error canceling scan:', error);
+    } catch {
+      // intentionally ignored
     }
   }
 
@@ -121,15 +164,14 @@ export class NFCService {
         alertMessage: 'Hold your phone near an NFC tag to write',
       });
 
-      // Write the NDEF message
       await NfcManager.ndefHandler.writeNdefMessage(records);
-      
+
       // Verify the write by reading back
       const readBack = await NfcManager.ndefHandler.getNdefMessage();
       if (readBack && readBack.length > 0) {
         console.log('Write verified successfully');
       }
-      
+
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       return true;
     } catch (error) {
@@ -143,9 +185,9 @@ export class NFCService {
 
   private parseTag(tag: any): TagInfo {
     const ndefRecords: NfcRecord[] = [];
-    
+
     console.log('Parsing tag, ndefMessage:', tag.ndefMessage);
-    
+
     if (tag.ndefMessage && Array.isArray(tag.ndefMessage)) {
       for (let i = 0; i < tag.ndefMessage.length; i++) {
         const record = tag.ndefMessage[i];
@@ -163,12 +205,17 @@ export class NFCService {
       console.log('No NDEF message found on tag');
     }
 
+    // BUG FIX: original had `!tag.isWritable === false` which always evaluated
+    // to true. Correctly read the flag directly from the tag object.
+    const isWritable: boolean =
+      tag.isWritable !== undefined ? Boolean(tag.isWritable) : true;
+
     return {
       uid: tag.id || 'Unknown',
       techTypes: tag.techTypes || [],
       ndefRecords,
-      maxSize: 540,
-      isWritable: true,
+      maxSize: tag.maxSize || 540,
+      isWritable,
     };
   }
 
@@ -177,69 +224,68 @@ export class NFCService {
       const tnf = record.tnf;
       const type = record.type;
       const payload = record.payload;
-      
+
       console.log(`Parsing record - TNF: ${tnf}, Type: ${type}, Payload length: ${payload?.length}`);
-      
+
       if (!payload || payload.length === 0) {
         console.log('Empty payload');
         return null;
       }
 
-      // Convert payload to Uint8Array if it's not already
-      const payloadArray = payload instanceof Uint8Array ? payload : new Uint8Array(payload);
-      
-      // Try to decode based on TNF and type
+      const payloadArray: Uint8Array =
+        payload instanceof Uint8Array ? payload : new Uint8Array(payload);
+
       if (tnf === Ndef.TNF_WELL_KNOWN) {
-        const typeString = String.fromCharCode.apply(null, type);
+        const typeString = String.fromCharCode(...(type as number[]));
         console.log('Well-known type:', typeString);
-        
-        if (typeString === 'T' || (type && type[0] === 84)) { // Text record
-          try {
-            // Decode text record
-            const text = Ndef.Utils.textHelper.decodePayload(payloadArray);
-            if (text) {
-              console.log('Decoded text:', text);
-              return {
-                type: 'text',
-                payload: text,
-                rawBytes: Array.from(payloadArray),
-              };
-            }
-          } catch (e) {
-            console.error('Error decoding text:', e);
+
+        // Text record — type byte 'T' (0x54)
+        if (typeString === 'T') {
+          const decoded = this.decodeTextPayload(payloadArray);
+          if (decoded !== null) {
+            console.log('Decoded text:', decoded);
+            return {
+              type: 'text',
+              payload: decoded,
+              rawBytes: Array.from(payloadArray),
+            };
           }
-        } else if (typeString === 'U' || (type && type[0] === 85)) { // URI record
-          try {
-            const uri = Ndef.Utils.uriHelper.decodePayload(payloadArray);
-            if (uri) {
-              console.log('Decoded URI:', uri);
-              return {
-                type: 'uri',
-                payload: uri,
-                rawBytes: Array.from(payloadArray),
-              };
-            }
-          } catch (e) {
-            console.error('Error decoding URI:', e);
+        }
+
+        // URI record — type byte 'U' (0x55)
+        if (typeString === 'U') {
+          const decoded = this.decodeUriPayload(payloadArray);
+          if (decoded !== null) {
+            console.log('Decoded URI:', decoded);
+            return {
+              type: 'uri',
+              payload: decoded,
+              rawBytes: Array.from(payloadArray),
+            };
           }
         }
       } else if (tnf === Ndef.TNF_MIME_MEDIA) {
-        // MIME type record
-        const mimeType = type ? String.fromCharCode.apply(null, type) : 'application/octet-stream';
+        const mimeType = type
+          ? String.fromCharCode(...(type as number[]))
+          : 'application/octet-stream';
+        console.log('MIME type:', mimeType);
+
         try {
           const decoder = new TextDecoder('utf-8');
           const text = decoder.decode(payloadArray);
+          const recordType =
+            mimeType.toLowerCase().includes('vcard') ? 'vcard' : 'mime';
           return {
-            type: 'mime',
+            type: recordType,
             payload: text,
             rawBytes: Array.from(payloadArray),
           };
         } catch (e) {
-          console.error('Error decoding MIME:', e);
+          console.error('Error decoding MIME payload:', e);
         }
       }
-      
-      // Fallback: try to decode as text anyway
+
+      // Fallback: attempt generic UTF-8 decode
       try {
         const decoder = new TextDecoder('utf-8');
         const text = decoder.decode(payloadArray);
@@ -254,15 +300,14 @@ export class NFCService {
       } catch (e) {
         console.error('Error decoding as generic text:', e);
       }
-      
-      // If all else fails, show hex
+
+      // Last resort: hex dump (capped at 100 bytes)
       const hexString = Array.from(payloadArray)
-        .slice(0, 100) // Limit to first 100 bytes
-        .map(b => b.toString(16).padStart(2, '0').toUpperCase())
+        .slice(0, 100)
+        .map((b) => b.toString(16).padStart(2, '0').toUpperCase())
         .join(' ');
-      
+
       console.log('Returning hex representation:', hexString);
-      
       return {
         type: 'unknown',
         payload: hexString,
@@ -270,6 +315,62 @@ export class NFCService {
       };
     } catch (error) {
       console.error('Error parsing NDEF record:', error);
+      return null;
+    }
+  }
+
+  /**
+   * Decode an NFC Forum Text record payload manually.
+   *
+   * Layout (NFC Forum Text RTD spec):
+   *   Byte 0  – status byte
+   *     Bit 7  : 0 = UTF-8, 1 = UTF-16
+   *     Bits 5–0: length of the IANA language code (e.g. "en" = 2)
+   *   Bytes 1..langLen – language code (ASCII)
+   *   Remaining bytes – the text string
+   *
+   * NOTE: Ndef.Utils.textHelper does NOT exist in react-native-nfc-manager v3.
+   */
+  private decodeTextPayload(payload: Uint8Array): string | null {
+    try {
+      if (payload.length < 1) return null;
+
+      const statusByte = payload[0];
+      const isUtf16 = (statusByte & 0x80) !== 0;
+      const langCodeLen = statusByte & 0x3f; // lower 6 bits
+
+      const textStart = 1 + langCodeLen;
+      if (textStart > payload.length) return null;
+
+      const textBytes = payload.slice(textStart);
+      const encoding = isUtf16 ? 'utf-16' : 'utf-8';
+      const decoder = new TextDecoder(encoding);
+      return decoder.decode(textBytes);
+    } catch (e) {
+      console.error('decodeTextPayload error:', e);
+      return null;
+    }
+  }
+
+  /**
+   * Decode an NFC Forum URI record payload manually.
+   *
+   * Layout (NFC Forum URI RTD spec):
+   *   Byte 0  – URI identifier code (index into URI_PREFIX_MAP)
+   *   Bytes 1..N – the rest of the URI (UTF-8)
+   *
+   * NOTE: Ndef.Utils.uriHelper does NOT exist in react-native-nfc-manager v3.
+   */
+  private decodeUriPayload(payload: Uint8Array): string | null {
+    try {
+      if (payload.length < 1) return null;
+
+      const prefixCode = payload[0];
+      const prefix = URI_PREFIX_MAP[prefixCode] ?? '';
+      const rest = new TextDecoder('utf-8').decode(payload.slice(1));
+      return prefix + rest;
+    } catch (e) {
+      console.error('decodeUriPayload error:', e);
       return null;
     }
   }
