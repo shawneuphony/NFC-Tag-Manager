@@ -1,5 +1,5 @@
+import NFCService, { TagInfo } from '@/src/lib/nfc/NFCService';
 import { useCallback, useState } from 'react';
-import NFCService, { TagInfo } from '../../services/NFCService';
 
 export type ScanStatus = 'idle' | 'scanning' | 'success' | 'error';
 
@@ -38,7 +38,6 @@ export function useScanFlow() {
 
   const stopScan = useCallback(async () => {
     await NFCService.cancelScan();
-    // FIX: was missing — UI was left stuck on scanning screen
     setState({ status: 'idle', tagInfo: null, error: null });
   }, []);
 

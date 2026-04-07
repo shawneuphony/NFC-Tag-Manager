@@ -1,41 +1,29 @@
-/**
- * WriteScreen
- *
- * Fixes:
- * - Removed StepTapToWrite entirely — write triggers the moment the tag is tapped.
- *   The "waiting" screen just shows the pulsing NFC animation and a cancel button.
- * - "Write Same Payload" button correctly calls writeSamePayload() from the hook,
- *   which stores the last payload in a ref and re-runs the write.
- * - startWrite() is called directly from the "Write to Tag" button and immediately
- *   puts the NFC stack into listen mode.
- * - Removed duplicate TouchableOpacity import.
- */
+import { StepperBar } from '@/src/features/write/components/StepperBar';
+import { useWriteFlow } from '@/src/features/write/hooks/useWriteFlow';
+import { StepChooseType } from '@/src/features/write/steps/StepChooseType';
+import { StepCompose } from '@/src/features/write/steps/StepCompose';
+import { StepOptions } from '@/src/features/write/steps/StepOptions';
+import type { PayloadData, PayloadType, WriteOptions } from '@/src/features/write/types';
+import { NdefEncoder } from '@/src/lib/nfc/NdefEncoder';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Animated,
-  KeyboardAvoidingView,
-  Platform,
   SafeAreaView,
-  ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
-import type { NdefPayload, NdefPayloadType } from '../../services/NdefEncoder';
-import { useWriteFlow } from '../hooks/useWriteFlow';
 
-// ─── Payload type selector ────────────────────────────────────────────────────
+const ACCENT = '#6C63FF';
 
-const PAYLOAD_TYPES: { label: string; value: NdefPayloadType }[] = [
-  { label: 'Text', value: 'text' },
-  { label: 'URL', value: 'url' },
-  { label: 'Wi-Fi', value: 'wifi' },
-  { label: 'vCard', value: 'vcard' },
-];
+const DEFAULT_OPTIONS: WriteOptions = {
+  lockTag: false,
+  passwordProtect: false,
+  batchMode: false,
+};
 
-// ─── Waiting screen (replaces StepTapToWrite) ─────────────────────────────────
+// ─── Waiting screen (step 4) ──────────────────────────────────────────────────
 
 function WaitingScreen({ onCancel }: { onCancel: () => void }) {
   const pulseAnim = useRef(new Animated.Value(1)).current;
@@ -57,16 +45,13 @@ function WaitingScreen({ onCancel }: { onCancel: () => void }) {
   }, [pulseAnim]);
 
   return (
-    <View style={styles.waitingContainer}>
-      <Text style={styles.title}>Ready to Write</Text>
-      <Text style={styles.subtitle}>Tap your NFC tag to the back of your device</Text>
-
+    <View style={styles.overlay}>
+      <Text style={styles.overlayTitle}>Ready to Write</Text>
+      <Text style={styles.overlaySubtitle}>Hold your device near an NFC tag</Text>
       <Animated.View style={[styles.nfcCircle, { transform: [{ scale: pulseAnim }] }]}>
         <Text style={styles.nfcIcon}>⬡</Text>
       </Animated.View>
-
-      <Text style={styles.statusText}>Waiting for tag…</Text>
-
+      <Text style={styles.waitingText}>Waiting for tag…</Text>
       <TouchableOpacity style={styles.cancelButton} onPress={onCancel}>
         <Text style={styles.cancelButtonText}>Cancel</Text>
       </TouchableOpacity>
@@ -76,23 +61,15 @@ function WaitingScreen({ onCancel }: { onCancel: () => void }) {
 
 // ─── Success screen ───────────────────────────────────────────────────────────
 
-function SuccessScreen({
-  onWriteSame,
-  onReset,
-}: {
-  onWriteSame: () => void;
-  onReset: () => void;
-}) {
+function SuccessScreen({ onWriteSame, onReset }: { onWriteSame: () => void; onReset: () => void }) {
   return (
-    <View style={styles.waitingContainer}>
+    <View style={styles.overlay}>
       <Text style={styles.successIcon}>✓</Text>
-      <Text style={styles.title}>Written Successfully</Text>
-      <Text style={styles.subtitle}>Your NFC tag has been programmed.</Text>
-
+      <Text style={styles.overlayTitle}>Written Successfully</Text>
+      <Text style={styles.overlaySubtitle}>Your NFC tag has been programmed.</Text>
       <TouchableOpacity style={styles.primaryButton} onPress={onWriteSame}>
         <Text style={styles.primaryButtonText}>Write Same Payload</Text>
       </TouchableOpacity>
-
       <TouchableOpacity style={styles.secondaryButton} onPress={onReset}>
         <Text style={styles.secondaryButtonText}>Write New Content</Text>
       </TouchableOpacity>
@@ -102,25 +79,15 @@ function SuccessScreen({
 
 // ─── Error screen ─────────────────────────────────────────────────────────────
 
-function ErrorScreen({
-  error,
-  onRetry,
-  onReset,
-}: {
-  error: string;
-  onRetry: () => void;
-  onReset: () => void;
-}) {
+function ErrorScreen({ error, onRetry, onReset }: { error: string; onRetry: () => void; onReset: () => void }) {
   return (
-    <View style={styles.waitingContainer}>
+    <View style={styles.overlay}>
       <Text style={styles.errorIcon}>⚠</Text>
-      <Text style={styles.title}>Write Failed</Text>
+      <Text style={styles.overlayTitle}>Write Failed</Text>
       <Text style={styles.errorText}>{error}</Text>
-
       <TouchableOpacity style={styles.primaryButton} onPress={onRetry}>
         <Text style={styles.primaryButtonText}>Try Again</Text>
       </TouchableOpacity>
-
       <TouchableOpacity style={styles.secondaryButton} onPress={onReset}>
         <Text style={styles.secondaryButtonText}>Start Over</Text>
       </TouchableOpacity>
@@ -128,357 +95,172 @@ function ErrorScreen({
   );
 }
 
-// ─── Main screen ──────────────────────────────────────────────────────────────
+// ─── Main ─────────────────────────────────────────────────────────────────────
 
 export default function WriteScreen() {
-  const [selectedType, setSelectedType] = useState<NdefPayloadType>('text');
-  const [text, setText] = useState('');
-  const [url, setUrl] = useState('');
-  const [ssid, setSsid] = useState('');
-  const [wifiPassword, setWifiPassword] = useState('');
-  const [vcardName, setVcardName] = useState('');
-  const [vcardPhone, setVcardPhone] = useState('');
-  const [vcardEmail, setVcardEmail] = useState('');
+  // StepperBar has 4 steps: Type | Compose | Options | Write
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [payloadType, setPayloadType] = useState<PayloadType>('text');
+  const [payloadData, setPayloadData] = useState<PayloadData>({ message: '', language: 'en' });
+  const [options, setOptions] = useState<WriteOptions>(DEFAULT_OPTIONS);
 
   const { status, error, startWrite, writeSamePayload, cancelWrite, reset } = useWriteFlow();
 
-  function buildPayload(): NdefPayload {
-    switch (selectedType) {
-      case 'text':
-        return { type: 'text', text };
-      case 'url':
-        return { type: 'url', url };
-      case 'wifi':
-        return { type: 'wifi', ssid, password: wifiPassword };
-      case 'vcard':
-        return {
-          type: 'vcard',
-          data: {
-            firstName: vcardName.split(' ')[0],
-            lastName: vcardName.split(' ').slice(1).join(' '),
-            phone: vcardPhone,
-            email: vcardEmail,
-          },
-        };
+  const payloadSize = (() => {
+    try {
+      return NdefEncoder.calculateSize({ type: payloadType, data: payloadData });
+    } catch {
+      return 0;
     }
-  }
+  })();
 
-  // "Write Same" re-enters the waiting state immediately
+  const handleUpdateData = useCallback((partial: Partial<PayloadData>) => {
+    setPayloadData((prev) => ({ ...prev, ...partial } as PayloadData));
+  }, []);
+
+  const handleUpdateOptions = useCallback((partial: Partial<WriteOptions>) => {
+    setOptions((prev) => ({ ...prev, ...partial }));
+  }, []);
+
+  const handleSelectType = useCallback((t: PayloadType) => {
+    setPayloadType(t);
+    const defaults: Record<PayloadType, PayloadData> = {
+      text:  { message: '', language: 'en' },
+      url:   { url: '' },
+      vcard: { name: '' },
+      mime:  { mimeType: '', data: '' },
+      wifi:  { ssid: '', password: '', security: 'WPA2' },
+      raw:   { hex: '' },
+    };
+    setPayloadData(defaults[t]);
+  }, []);
+
+  // StepOptions "Continue" → advance to step 4 and fire the NFC write
+  const handleOptionsComplete = useCallback(() => {
+    setStep(4);
+    startWrite({ type: payloadType, data: payloadData });
+  }, [payloadType, payloadData, startWrite]);
+
   const handleWriteSame = useCallback(() => {
+    setStep(4);
     writeSamePayload();
   }, [writeSamePayload]);
 
-  // Retry after error re-runs the same payload
-  const handleRetry = useCallback(() => {
-    writeSamePayload();
-  }, [writeSamePayload]);
+  const handleCancel = useCallback(() => {
+    cancelWrite();
+    setStep(3);
+  }, [cancelWrite]);
 
-  // Waiting — NFC stack is live, pulsing animation shown
-  if (status === 'waiting') {
-    return (
-      <SafeAreaView style={styles.container}>
-        <WaitingScreen onCancel={cancelWrite} />
-      </SafeAreaView>
-    );
-  }
+  const handleReset = useCallback(() => {
+    reset();
+    setStep(1);
+    setPayloadType('text');
+    setPayloadData({ message: '', language: 'en' });
+    setOptions(DEFAULT_OPTIONS);
+  }, [reset]);
 
-  // Success
   if (status === 'success') {
     return (
       <SafeAreaView style={styles.container}>
-        <SuccessScreen onWriteSame={handleWriteSame} onReset={reset} />
+        <SuccessScreen onWriteSame={handleWriteSame} onReset={handleReset} />
       </SafeAreaView>
     );
   }
 
-  // Error
   if (status === 'error') {
     return (
       <SafeAreaView style={styles.container}>
         <ErrorScreen
           error={error ?? 'An unknown error occurred.'}
-          onRetry={handleRetry}
-          onReset={reset}
+          onRetry={handleWriteSame}
+          onReset={handleReset}
         />
       </SafeAreaView>
     );
   }
 
-  // Idle — form
   return (
     <SafeAreaView style={styles.container}>
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-          <Text style={styles.title}>Write to NFC Tag</Text>
+      {/* StepperBar only takes currentStep and optional onStepPress — no totalSteps */}
+      <StepperBar
+        currentStep={step}
+        onStepPress={(s) => {
+          if (s < step && status !== 'waiting') {
+            setStep(s as 1 | 2 | 3 | 4);
+          }
+        }}
+      />
 
-          {/* Type selector */}
-          <View style={styles.typeRow}>
-            {PAYLOAD_TYPES.map(({ label, value }) => (
-              <TouchableOpacity
-                key={value}
-                style={[styles.typeChip, selectedType === value && styles.typeChipActive]}
-                onPress={() => setSelectedType(value)}
-              >
-                <Text
-                  style={[
-                    styles.typeChipText,
-                    selectedType === value && styles.typeChipTextActive,
-                  ]}
-                >
-                  {label}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
+      {step === 1 && (
+        <StepChooseType
+          selectedType={payloadType}
+          onSelectType={handleSelectType}
+          onContinue={() => setStep(2)}
+        />
+      )}
 
-          {/* Fields */}
-          {selectedType === 'text' && (
-            <TextInput
-              style={[styles.input, styles.inputMultiline]}
-              placeholder="Enter text…"
-              placeholderTextColor="#AEAEB2"
-              value={text}
-              onChangeText={setText}
-              multiline
-              numberOfLines={4}
-            />
-          )}
+      {step === 2 && (
+        <StepCompose
+          payloadType={payloadType}
+          payloadData={payloadData}
+          onUpdateData={handleUpdateData}
+          onBack={() => setStep(1)}
+          onContinue={() => setStep(3)}
+          payloadSize={{
+            bytes: payloadSize,
+            maxSize: 888,
+            percentage: Math.min(100, Math.round((payloadSize / 888) * 100)),
+          }}
+        />
+      )}
 
-          {selectedType === 'url' && (
-            <TextInput
-              style={styles.input}
-              placeholder="https://example.com"
-              placeholderTextColor="#AEAEB2"
-              value={url}
-              onChangeText={setUrl}
-              keyboardType="url"
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-          )}
+      {step === 3 && (
+        <StepOptions
+          options={options}
+          onUpdateOptions={handleUpdateOptions}
+          onBack={() => setStep(2)}
+          onContinue={handleOptionsComplete}
+        />
+      )}
 
-          {selectedType === 'wifi' && (
-            <>
-              <TextInput
-                style={styles.input}
-                placeholder="Wi-Fi Network Name (SSID)"
-                placeholderTextColor="#AEAEB2"
-                value={ssid}
-                onChangeText={setSsid}
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-              <TextInput
-                style={styles.input}
-                placeholder="Password"
-                placeholderTextColor="#AEAEB2"
-                value={wifiPassword}
-                onChangeText={setWifiPassword}
-                secureTextEntry
-              />
-            </>
-          )}
-
-          {selectedType === 'vcard' && (
-            <>
-              <TextInput
-                style={styles.input}
-                placeholder="Full Name"
-                placeholderTextColor="#AEAEB2"
-                value={vcardName}
-                onChangeText={setVcardName}
-              />
-              <TextInput
-                style={styles.input}
-                placeholder="Phone"
-                placeholderTextColor="#AEAEB2"
-                value={vcardPhone}
-                onChangeText={setVcardPhone}
-                keyboardType="phone-pad"
-              />
-              <TextInput
-                style={styles.input}
-                placeholder="Email"
-                placeholderTextColor="#AEAEB2"
-                value={vcardEmail}
-                onChangeText={setVcardEmail}
-                keyboardType="email-address"
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-            </>
-          )}
-
-          <TouchableOpacity
-            style={styles.primaryButton}
-            onPress={() => startWrite(buildPayload())}
-          >
-            <Text style={styles.primaryButtonText}>Write to Tag</Text>
-          </TouchableOpacity>
-        </ScrollView>
-      </KeyboardAvoidingView>
+      {step === 4 && (
+        <WaitingScreen onCancel={handleCancel} />
+      )}
     </SafeAreaView>
   );
 }
 
-// ─── Styles ───────────────────────────────────────────────────────────────────
-
-const ACCENT = '#6C63FF';
-
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#F2F2F7',
-  },
-  scroll: {
-    padding: 20,
-    paddingBottom: 48,
-  },
-  waitingContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 32,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: '#1C1C1E',
-    textAlign: 'center',
-    marginBottom: 8,
-  },
-  subtitle: {
-    fontSize: 15,
-    color: '#8E8E93',
-    textAlign: 'center',
-    marginBottom: 40,
-  },
-  typeRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 20,
-  },
-  typeChip: {
-    borderWidth: 1.5,
-    borderColor: '#C7C7CC',
-    borderRadius: 20,
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-  },
-  typeChipActive: {
-    backgroundColor: ACCENT,
-    borderColor: ACCENT,
-  },
-  typeChipText: {
-    fontSize: 14,
-    color: '#3A3A3C',
-    fontWeight: '500',
-  },
-  typeChipTextActive: {
-    color: '#FFFFFF',
-  },
-  input: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-    fontSize: 15,
-    color: '#1C1C1E',
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#E5E5EA',
-  },
-  inputMultiline: {
-    height: 110,
-    textAlignVertical: 'top',
-  },
+  container: { flex: 1, backgroundColor: '#F2F2F7' },
+  overlay: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },
+  overlayTitle: { fontSize: 24, fontWeight: '700', color: '#1C1C1E', textAlign: 'center', marginBottom: 8 },
+  overlaySubtitle: { fontSize: 15, color: '#8E8E93', textAlign: 'center', marginBottom: 40 },
   nfcCircle: {
-    width: 148,
-    height: 148,
-    borderRadius: 74,
-    backgroundColor: ACCENT,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: ACCENT,
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.4,
-    shadowRadius: 20,
-    elevation: 10,
-    marginBottom: 28,
+    width: 148, height: 148, borderRadius: 74, backgroundColor: ACCENT,
+    alignItems: 'center', justifyContent: 'center',
+    shadowColor: ACCENT, shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.4, shadowRadius: 20, elevation: 10, marginBottom: 28,
   },
-  nfcIcon: {
-    fontSize: 64,
-    color: '#FFFFFF',
-  },
-  statusText: {
-    fontSize: 15,
-    color: '#3A3A3C',
-    marginBottom: 40,
-  },
-  successIcon: {
-    fontSize: 72,
-    color: '#34C759',
-    marginBottom: 16,
-  },
-  errorIcon: {
-    fontSize: 64,
-    color: '#FF3B30',
-    marginBottom: 16,
-  },
-  errorText: {
-    fontSize: 15,
-    color: '#FF3B30',
-    textAlign: 'center',
-    marginBottom: 24,
-  },
+  nfcIcon: { fontSize: 64, color: '#FFFFFF' },
+  waitingText: { fontSize: 15, color: '#3A3A3C', marginBottom: 40 },
+  successIcon: { fontSize: 72, color: '#34C759', marginBottom: 16 },
+  errorIcon: { fontSize: 64, color: '#FF3B30', marginBottom: 16 },
+  errorText: { fontSize: 15, color: '#FF3B30', textAlign: 'center', marginBottom: 24 },
   primaryButton: {
-    backgroundColor: ACCENT,
-    borderRadius: 14,
-    paddingVertical: 16,
-    alignItems: 'center',
-    width: '100%',
-    marginTop: 8,
-    shadowColor: ACCENT,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 4,
+    backgroundColor: ACCENT, borderRadius: 14, paddingVertical: 16,
+    alignItems: 'center', width: '100%', marginTop: 8,
+    shadowColor: ACCENT, shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25, shadowRadius: 8, elevation: 4,
   },
-  primaryButtonText: {
-    color: '#FFFFFF',
-    fontSize: 17,
-    fontWeight: '600',
-  },
+  primaryButtonText: { color: '#FFFFFF', fontSize: 17, fontWeight: '600' },
   secondaryButton: {
-    borderWidth: 1.5,
-    borderColor: ACCENT,
-    borderRadius: 14,
-    paddingVertical: 16,
-    alignItems: 'center',
-    width: '100%',
-    marginTop: 12,
+    borderWidth: 1.5, borderColor: ACCENT, borderRadius: 14,
+    paddingVertical: 16, alignItems: 'center', width: '100%', marginTop: 12,
   },
-  secondaryButtonText: {
-    color: ACCENT,
-    fontSize: 17,
-    fontWeight: '600',
-  },
+  secondaryButtonText: { color: ACCENT, fontSize: 17, fontWeight: '600' },
   cancelButton: {
-    borderWidth: 1.5,
-    borderColor: '#C7C7CC',
-    borderRadius: 14,
-    paddingVertical: 16,
-    paddingHorizontal: 48,
-    alignItems: 'center',
-    marginTop: 8,
+    borderWidth: 1.5, borderColor: '#C7C7CC', borderRadius: 14,
+    paddingVertical: 16, paddingHorizontal: 48, alignItems: 'center', marginTop: 8,
   },
-  cancelButtonText: {
-    color: '#8E8E93',
-    fontSize: 17,
-    fontWeight: '600',
-  },
+  cancelButtonText: { color: '#8E8E93', fontSize: 17, fontWeight: '600' },
 });

@@ -1,6 +1,5 @@
 import NfcManager, { Ndef, NdefRecord, NfcTech, TagEvent } from 'react-native-nfc-manager';
 
-// URI prefix table per NFC Forum URI Record Type Definition spec
 const URI_PREFIX_MAP: Record<number, string> = {
   0x00: '',
   0x01: 'http://www.',
@@ -58,8 +57,7 @@ function decodeUriPayload(payload: number[]): string {
   const prefixCode = payload[0];
   const prefix = URI_PREFIX_MAP[prefixCode] ?? '';
   const uriBytes = payload.slice(1);
-  const uriSuffix = Buffer.from(uriBytes).toString('utf8');
-  return prefix + uriSuffix;
+  return prefix + Buffer.from(uriBytes).toString('utf8');
 }
 
 export interface ParsedRecord {
@@ -104,28 +102,20 @@ export interface TagInfo {
 function buildTagInfo(tag: TagEvent): TagInfo {
   const ndefMessage = tag.ndefMessage ?? [];
   const ndefTag = (tag as any).ndefTag ?? {};
-  const isWritable: boolean = Boolean(
-    ndefTag.isWritable ?? (tag as any).isWritable ?? false,
-  );
+  const isWritable: boolean = Boolean(ndefTag.isWritable ?? (tag as any).isWritable ?? false);
   const maxSize: number = ndefTag.maxSize ?? (tag as any).maxSize ?? 0;
   const ndefRecords = ndefMessage.map(parseNdefRecord);
   const idBytes: number[] = (tag.id as unknown as number[]) ?? [];
-  const id = idBytes
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join(':')
-    .toUpperCase();
+  const id = idBytes.map((b) => b.toString(16).padStart(2, '0')).join(':').toUpperCase();
   return { id, techTypes: tag.techTypes ?? [], isWritable, maxSize, ndefRecords };
 }
 
 class NFCService {
-  private initialized = false;
-
   async init(): Promise<boolean> {
     try {
       const supported = await NfcManager.isSupported();
       if (!supported) return false;
       await NfcManager.start();
-      this.initialized = true;
       return true;
     } catch (error) {
       console.error('[NFCService] init error:', error);
@@ -152,16 +142,13 @@ class NFCService {
     }
   }
 
-  /**
-   * Write NDEF records to a tag.
-   * requestTechnology suspends until the user physically taps a tag —
-   * so this naturally writes the moment the tag is detected, with no button needed.
-   */
   async writeNdef(records: NdefRecord[]): Promise<void> {
     try {
       await NfcManager.requestTechnology(NfcTech.Ndef);
       const bytes = Ndef.encodeMessage(records);
-      await NfcManager.ndefHandler.writeNdefMessage(bytes);
+      if (bytes) {
+        await NfcManager.ndefHandler.writeNdefMessage(bytes);
+      }
     } finally {
       await this.cancelScan();
     }
@@ -175,9 +162,11 @@ class NFCService {
     }
   }
 
-  cleanup(): void {
-    NfcManager.stop().catch(() => {});
-  }
+  // FIX: NfcManager.stop() does not exist in react-native-nfc-manager v3.
+  // The library is started once with NfcManager.start() and lives for the
+  // app lifetime — there is no corresponding stop/destroy method.
+  // cleanup() is kept as a no-op so callers don't need to change.
+  cleanup(): void {}
 }
 
 export default new NFCService();

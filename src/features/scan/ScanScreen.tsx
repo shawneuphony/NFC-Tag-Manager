@@ -1,9 +1,5 @@
-/**
- * ScanScreen
- *
- * Fix: After scanning, NDEF records are shown first (most useful info),
- * followed by tag metadata (ID, tech types, writable, size).
- */
+import { useScanFlow } from '@/src/features/scan/hooks/useScanFlow';
+import type { ParsedRecord } from '@/src/lib/nfc/NFCService';
 import React from 'react';
 import {
   ActivityIndicator,
@@ -14,12 +10,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import type { ParsedRecord } from '../../services/NFCService';
-import { useScanFlow } from '../hooks/useScanFlow';
 
 const ACCENT = '#6C63FF';
-
-// ─── Record type badge colour map ─────────────────────────────────────────────
 
 function recordColor(type: string): string {
   if (type === 'text') return '#007AFF';
@@ -37,9 +29,7 @@ function recordLabel(type: string): string {
   return type.toUpperCase().slice(0, 12);
 }
 
-// ─── Sub-components ───────────────────────────────────────────────────────────
-
-function RecordCard({ record, index }: { record: ParsedRecord; index: number }) {
+function RecordCard({ record }: { record: ParsedRecord }) {
   const color = recordColor(record.type);
   const label = recordLabel(record.type);
   return (
@@ -64,8 +54,6 @@ function InfoRow({ label, value }: { label: string; value: string }) {
     </View>
   );
 }
-
-// ─── State screens ────────────────────────────────────────────────────────────
 
 function IdleState({ onStartScan }: { onStartScan: () => void }) {
   return (
@@ -101,18 +89,13 @@ function SuccessState({
   onReset: () => void;
 }) {
   return (
-    <ScrollView
-      contentContainerStyle={styles.successScroll}
-      showsVerticalScrollIndicator={false}
-    >
-      {/* ── RECORDS FIRST ── */}
+    <ScrollView contentContainerStyle={styles.successScroll} showsVerticalScrollIndicator={false}>
+      {/* RECORDS FIRST */}
       {tagInfo.ndefRecords.length > 0 ? (
         <View style={styles.section}>
-          <Text style={styles.sectionHeader}>
-            NDEF RECORDS ({tagInfo.ndefRecords.length})
-          </Text>
+          <Text style={styles.sectionHeader}>NDEF RECORDS ({tagInfo.ndefRecords.length})</Text>
           {tagInfo.ndefRecords.map((record, i) => (
-            <RecordCard key={i} record={record} index={i} />
+            <RecordCard key={i} record={record} />
           ))}
         </View>
       ) : (
@@ -124,16 +107,13 @@ function SuccessState({
         </View>
       )}
 
-      {/* ── TAG INFO SECOND ── */}
+      {/* TAG INFO SECOND */}
       <View style={styles.section}>
         <Text style={styles.sectionHeader}>TAG INFO</Text>
         <View style={styles.infoCard}>
           <InfoRow label="Tag ID" value={tagInfo.id || 'Unknown'} />
           <View style={styles.divider} />
-          <InfoRow
-            label="Technologies"
-            value={tagInfo.techTypes.join(', ') || 'None'}
-          />
+          <InfoRow label="Technologies" value={tagInfo.techTypes.join(', ') || 'None'} />
           <View style={styles.divider} />
           <InfoRow label="Writable" value={tagInfo.isWritable ? 'Yes' : 'No (Read-only)'} />
           <View style={styles.divider} />
@@ -161,8 +141,6 @@ function ErrorState({ error, onReset }: { error: string; onReset: () => void }) 
   );
 }
 
-// ─── Main ─────────────────────────────────────────────────────────────────────
-
 export default function ScanScreen() {
   const { status, tagInfo, error, startScan, stopScan, reset } = useScanFlow();
 
@@ -170,9 +148,7 @@ export default function ScanScreen() {
     <SafeAreaView style={styles.container}>
       {status === 'idle' && <IdleState onStartScan={startScan} />}
       {status === 'scanning' && <ScanningState onCancel={stopScan} />}
-      {status === 'success' && tagInfo && (
-        <SuccessState tagInfo={tagInfo} onReset={reset} />
-      )}
+      {status === 'success' && tagInfo && <SuccessState tagInfo={tagInfo} onReset={reset} />}
       {status === 'error' && (
         <ErrorState error={error ?? 'An unknown error occurred.'} onReset={reset} />
       )}
@@ -180,166 +156,55 @@ export default function ScanScreen() {
   );
 }
 
-// ─── Styles ───────────────────────────────────────────────────────────────────
-
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#F2F2F7',
-  },
-  centered: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 32,
-  },
-  heroIcon: {
-    fontSize: 80,
-    color: ACCENT,
-    marginBottom: 16,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: '#1C1C1E',
-    textAlign: 'center',
-    marginBottom: 8,
-  },
-  subtitle: {
-    fontSize: 15,
-    color: '#8E8E93',
-    textAlign: 'center',
-    marginBottom: 32,
-  },
-  successScroll: {
-    padding: 16,
-    paddingBottom: 40,
-  },
-  section: {
-    marginBottom: 20,
-  },
+  container: { flex: 1, backgroundColor: '#F2F2F7' },
+  centered: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },
+  heroIcon: { fontSize: 80, color: ACCENT, marginBottom: 16 },
+  title: { fontSize: 24, fontWeight: '700', color: '#1C1C1E', textAlign: 'center', marginBottom: 8 },
+  subtitle: { fontSize: 15, color: '#8E8E93', textAlign: 'center', marginBottom: 32 },
+  successScroll: { padding: 16, paddingBottom: 40 },
+  section: { marginBottom: 20 },
   sectionHeader: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#8E8E93',
-    letterSpacing: 0.8,
-    marginBottom: 8,
-    marginLeft: 4,
+    fontSize: 11, fontWeight: '700', color: '#8E8E93',
+    letterSpacing: 0.8, marginBottom: 8, marginLeft: 4,
   },
   recordCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    padding: 14,
-    marginBottom: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.06,
-    shadowRadius: 4,
-    elevation: 2,
+    backgroundColor: '#FFFFFF', borderRadius: 14, padding: 14, marginBottom: 8,
+    shadowColor: '#000', shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.06, shadowRadius: 4, elevation: 2,
   },
   recordBadge: {
-    alignSelf: 'flex-start',
-    borderRadius: 6,
-    paddingVertical: 3,
-    paddingHorizontal: 8,
-    marginBottom: 8,
+    alignSelf: 'flex-start', borderRadius: 6,
+    paddingVertical: 3, paddingHorizontal: 8, marginBottom: 8,
   },
-  recordBadgeText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#FFFFFF',
-    letterSpacing: 0.5,
-  },
-  recordPayload: {
-    fontSize: 15,
-    color: '#1C1C1E',
-    lineHeight: 22,
-  },
-  emptyCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    padding: 20,
-    alignItems: 'center',
-  },
-  emptyText: {
-    fontSize: 15,
-    color: '#8E8E93',
-  },
+  recordBadgeText: { fontSize: 10, fontWeight: '700', color: '#FFFFFF', letterSpacing: 0.5 },
+  recordPayload: { fontSize: 15, color: '#1C1C1E', lineHeight: 22 },
+  emptyCard: { backgroundColor: '#FFFFFF', borderRadius: 14, padding: 20, alignItems: 'center' },
+  emptyText: { fontSize: 15, color: '#8E8E93' },
   infoCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.06,
-    shadowRadius: 4,
-    elevation: 2,
+    backgroundColor: '#FFFFFF', borderRadius: 14, overflow: 'hidden',
+    shadowColor: '#000', shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.06, shadowRadius: 4, elevation: 2,
   },
   infoRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 13,
-    paddingHorizontal: 16,
+    flexDirection: 'row', justifyContent: 'space-between',
+    alignItems: 'center', paddingVertical: 13, paddingHorizontal: 16,
   },
-  infoLabel: {
-    fontSize: 14,
-    color: '#8E8E93',
-    fontWeight: '500',
-    flexShrink: 0,
-    marginRight: 12,
-  },
-  infoValue: {
-    fontSize: 14,
-    color: '#1C1C1E',
-    fontWeight: '500',
-    flex: 1,
-    textAlign: 'right',
-  },
-  divider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: '#E5E5EA',
-    marginHorizontal: 16,
-  },
+  infoLabel: { fontSize: 14, color: '#8E8E93', fontWeight: '500', flexShrink: 0, marginRight: 12 },
+  infoValue: { fontSize: 14, color: '#1C1C1E', fontWeight: '500', flex: 1, textAlign: 'right' },
+  divider: { height: StyleSheet.hairlineWidth, backgroundColor: '#E5E5EA', marginHorizontal: 16 },
   primaryButton: {
-    backgroundColor: ACCENT,
-    borderRadius: 14,
-    paddingVertical: 16,
-    alignItems: 'center',
-    marginTop: 8,
-    shadowColor: ACCENT,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 4,
+    backgroundColor: ACCENT, borderRadius: 14, paddingVertical: 16,
+    alignItems: 'center', marginTop: 8,
+    shadowColor: ACCENT, shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25, shadowRadius: 8, elevation: 4,
   },
-  primaryButtonText: {
-    color: '#FFFFFF',
-    fontSize: 17,
-    fontWeight: '600',
-  },
+  primaryButtonText: { color: '#FFFFFF', fontSize: 17, fontWeight: '600' },
   secondaryButton: {
-    borderWidth: 1.5,
-    borderColor: ACCENT,
-    borderRadius: 14,
-    paddingVertical: 16,
-    paddingHorizontal: 48,
-    alignItems: 'center',
+    borderWidth: 1.5, borderColor: ACCENT, borderRadius: 14,
+    paddingVertical: 16, paddingHorizontal: 48, alignItems: 'center',
   },
-  secondaryButtonText: {
-    color: ACCENT,
-    fontSize: 17,
-    fontWeight: '600',
-  },
-  errorIcon: {
-    fontSize: 56,
-    color: '#FF3B30',
-    marginBottom: 16,
-  },
-  errorText: {
-    fontSize: 15,
-    color: '#FF3B30',
-    textAlign: 'center',
-    marginBottom: 24,
-  },
+  secondaryButtonText: { color: ACCENT, fontSize: 17, fontWeight: '600' },
+  errorIcon: { fontSize: 56, color: '#FF3B30', marginBottom: 16 },
+  errorText: { fontSize: 15, color: '#FF3B30', textAlign: 'center', marginBottom: 24 },
 });
