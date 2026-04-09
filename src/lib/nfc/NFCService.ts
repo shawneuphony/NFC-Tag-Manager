@@ -1,4 +1,5 @@
 import NfcManager, { Ndef, NdefRecord, NfcTech, TagEvent } from 'react-native-nfc-manager';
+import { Buffer } from 'buffer';
 
 const URI_PREFIX_MAP: Record<number, string> = {
   0x00: '',
@@ -111,6 +112,11 @@ function buildTagInfo(tag: TagEvent): TagInfo {
 }
 
 class NFCService {
+  // FIX: Added initialize() as an alias for init() so NFCProvider can call it correctly.
+  async initialize(): Promise<boolean> {
+    return this.init();
+  }
+
   async init(): Promise<boolean> {
     try {
       const supported = await NfcManager.isSupported();
@@ -119,6 +125,15 @@ class NFCService {
       return true;
     } catch (error) {
       console.error('[NFCService] init error:', error);
+      return false;
+    }
+  }
+
+  // FIX: Added isSupported() so NFCProvider can call it correctly.
+  async isSupported(): Promise<boolean> {
+    try {
+      return await NfcManager.isSupported();
+    } catch {
       return false;
     }
   }

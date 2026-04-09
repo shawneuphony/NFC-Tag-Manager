@@ -1,6 +1,15 @@
+// FIX: NFCService is now loaded lazily via require() instead of a static import.
+// A static import causes react-native-nfc-manager to be required at bundle load
+// time, which calls `new NativeEventEmitter(NativeModules.NfcManager)` before
+// the native module is confirmed present — crashing the app immediately on launch.
+// The lazy getter below is safe because the native module check in NFCProvider
+// runs first; by the time any write is triggered, the module is confirmed available.
 import { NdefEncoder, WritePayload } from '@/src/lib/nfc/NdefEncoder';
-import NFCService from '@/src/lib/nfc/NFCService';
 import { useCallback, useRef, useState } from 'react';
+import type NFCServiceType from '@/src/lib/nfc/NFCService';
+
+const getNFCService = (): typeof NFCServiceType =>
+  require('@/src/lib/nfc/NFCService').default;
 
 export type WriteStatus = 'idle' | 'waiting' | 'success' | 'error';
 
@@ -24,7 +33,7 @@ export function useWriteFlow() {
     setState({ status: 'waiting', error: null });
     try {
       const records = NdefEncoder.encodePayload(payload);
-      await NFCService.writeNdef(records);
+      await getNFCService().writeNdef(records);
       setState({ status: 'success', error: null });
       return true;
     } catch (err: any) {
@@ -50,7 +59,7 @@ export function useWriteFlow() {
   }, [_doWrite]);
 
   const cancelWrite = useCallback(async () => {
-    await NFCService.cancelScan();
+    await getNFCService().cancelScan();
     setState({ status: 'idle', error: null });
   }, []);
 
