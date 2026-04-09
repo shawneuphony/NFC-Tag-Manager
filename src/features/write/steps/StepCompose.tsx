@@ -1,9 +1,10 @@
 // src/features/write/steps/StepCompose.tsx
-import React, { useEffect } from 'react';
-import { View, Text, TextInput, ScrollView, StyleSheet, Platform, TouchableOpacity } from 'react-native';
-import { PayloadData, PayloadType } from '../types';
-import { ByteCountBar } from '../components/ByteCountBar';
+
+import React from 'react';
+import { Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useTheme } from '../../../theme/useTheme';
+import { ByteCountBar } from '../components/ByteCountBar';
+import { PayloadData, PayloadType } from '../types';
 
 interface StepComposeProps {
   payloadType: PayloadType;
@@ -12,6 +13,7 @@ interface StepComposeProps {
   onBack: () => void;
   onContinue: () => void;
   payloadSize: { bytes: number; maxSize: number; percentage: number };
+  continueLabel?: string;
 }
 
 export const StepCompose: React.FC<StepComposeProps> = ({
@@ -21,283 +23,173 @@ export const StepCompose: React.FC<StepComposeProps> = ({
   onBack,
   onContinue,
   payloadSize,
+  continueLabel = 'Continue',
 }) => {
-  const { colors, spacing, typography } = useTheme();
+  const { colors } = useTheme();
+
+  const inputStyle = [styles.input, { borderColor: colors.border, color: colors.textPrimary, backgroundColor: colors.surface }];
+  const textAreaStyle = [styles.textArea, { borderColor: colors.border, color: colors.textPrimary, backgroundColor: colors.surface }];
 
   const renderFields = () => {
+    const d = payloadData as any;
     switch (payloadType) {
       case 'text':
         return (
           <>
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Message</Text>
-              <TextInput
-                style={[styles.textArea, { borderColor: colors.border, color: colors.textPrimary }]}
-                multiline
-                numberOfLines={4}
-                placeholder="Enter your text..."
-                placeholderTextColor={colors.textTertiary}
-                value={(payloadData as any).message || ''}
-                onChangeText={(text) => onUpdateData({ message: text })}
-              />
-            </View>
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Language</Text>
-              <TextInput
-                style={[styles.input, { borderColor: colors.border, color: colors.textPrimary }]}
-                placeholder="en"
-                placeholderTextColor={colors.textTertiary}
-                value={(payloadData as any).language || ''}
-                onChangeText={(text) => onUpdateData({ language: text })}
-              />
-            </View>
+            <Field label="Message" colors={colors}>
+              <TextInput style={textAreaStyle} multiline numberOfLines={4}
+                placeholder="Enter your text…" placeholderTextColor={colors.textTertiary}
+                value={d.message || ''} onChangeText={(t) => onUpdateData({ message: t })} />
+            </Field>
+            <Field label="Language code" colors={colors}>
+              <TextInput style={inputStyle} placeholder="en" placeholderTextColor={colors.textTertiary}
+                value={d.language || ''} onChangeText={(t) => onUpdateData({ language: t })} />
+            </Field>
           </>
         );
-
       case 'url':
         return (
-          <>
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>URL</Text>
-              <TextInput
-                style={[styles.input, { borderColor: colors.border, color: colors.textPrimary }]}
-                placeholder="https://example.com"
-                placeholderTextColor={colors.textTertiary}
-                value={(payloadData as any).url || ''}
-                onChangeText={(text) => onUpdateData({ url: text })}
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-            </View>
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Scheme</Text>
-              <TextInput
-                style={[styles.input, { borderColor: colors.border, color: colors.textPrimary }]}
-                placeholder="https://"
-                placeholderTextColor={colors.textTertiary}
-                value={(payloadData as any).scheme || ''}
-                onChangeText={(text) => onUpdateData({ scheme: text })}
-              />
-            </View>
-          </>
+          <Field label="URL" colors={colors}>
+            <TextInput style={inputStyle} placeholder="https://example.com"
+              placeholderTextColor={colors.textTertiary}
+              value={d.url || ''} onChangeText={(t) => onUpdateData({ url: t })}
+              autoCapitalize="none" autoCorrect={false} keyboardType="url" />
+          </Field>
         );
-
       case 'vcard':
         return (
           <>
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Full name *</Text>
-              <TextInput
-                style={[styles.input, { borderColor: colors.border, color: colors.textPrimary }]}
-                placeholder="Jane Smith"
+            <Field label="Full name *" colors={colors}>
+              <TextInput style={inputStyle} placeholder="Jane Smith"
                 placeholderTextColor={colors.textTertiary}
-                value={(payloadData as any).name || ''}
-                onChangeText={(text) => onUpdateData({ name: text })}
-              />
-            </View>
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Phone</Text>
-              <TextInput
-                style={[styles.input, { borderColor: colors.border, color: colors.textPrimary }]}
-                placeholder="+1 555 000 0000"
+                value={d.name || ''} onChangeText={(t) => onUpdateData({ name: t })} />
+            </Field>
+            <Field label="Phone" colors={colors}>
+              <TextInput style={inputStyle} placeholder="+1 555 000 0000"
                 placeholderTextColor={colors.textTertiary}
-                value={(payloadData as any).phone || ''}
-                onChangeText={(text) => onUpdateData({ phone: text })}
-                keyboardType="phone-pad"
-              />
-            </View>
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Email</Text>
-              <TextInput
-                style={[styles.input, { borderColor: colors.border, color: colors.textPrimary }]}
-                placeholder="jane@example.com"
+                value={d.phone || ''} onChangeText={(t) => onUpdateData({ phone: t })}
+                keyboardType="phone-pad" />
+            </Field>
+            <Field label="Email" colors={colors}>
+              <TextInput style={inputStyle} placeholder="jane@example.com"
                 placeholderTextColor={colors.textTertiary}
-                value={(payloadData as any).email || ''}
-                onChangeText={(text) => onUpdateData({ email: text })}
-                keyboardType="email-address"
-                autoCapitalize="none"
-              />
-            </View>
+                value={d.email || ''} onChangeText={(t) => onUpdateData({ email: t })}
+                keyboardType="email-address" autoCapitalize="none" />
+            </Field>
           </>
         );
-
-      case 'mime':
-        return (
-          <>
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>MIME type</Text>
-              <TextInput
-                style={[styles.input, { borderColor: colors.border, color: colors.textPrimary }]}
-                placeholder="application/json"
-                placeholderTextColor={colors.textTertiary}
-                value={(payloadData as any).mimeType || ''}
-                onChangeText={(text) => onUpdateData({ mimeType: text })}
-                autoCapitalize="none"
-              />
-            </View>
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Data</Text>
-              <TextInput
-                style={[styles.textArea, { borderColor: colors.border, color: colors.textPrimary, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' }]}
-                multiline
-                numberOfLines={4}
-                placeholder='{"key": "value"}'
-                placeholderTextColor={colors.textTertiary}
-                value={(payloadData as any).data || ''}
-                onChangeText={(text) => onUpdateData({ data: text })}
-              />
-            </View>
-          </>
-        );
-
       case 'wifi':
         return (
           <>
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Network name (SSID)</Text>
-              <TextInput
-                style={[styles.input, { borderColor: colors.border, color: colors.textPrimary }]}
-                placeholder="MyNetwork"
+            <Field label="Network name (SSID)" colors={colors}>
+              <TextInput style={inputStyle} placeholder="MyNetwork"
                 placeholderTextColor={colors.textTertiary}
-                value={(payloadData as any).ssid || ''}
-                onChangeText={(text) => onUpdateData({ ssid: text })}
-              />
-            </View>
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Password</Text>
-              <TextInput
-                style={[styles.input, { borderColor: colors.border, color: colors.textPrimary }]}
-                placeholder="Password"
+                value={d.ssid || ''} onChangeText={(t) => onUpdateData({ ssid: t })} />
+            </Field>
+            <Field label="Password" colors={colors}>
+              <TextInput style={inputStyle} placeholder="Password"
                 placeholderTextColor={colors.textTertiary}
-                value={(payloadData as any).password || ''}
-                onChangeText={(text) => onUpdateData({ password: text })}
-                secureTextEntry
-              />
-            </View>
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Security</Text>
-              <TextInput
-                style={[styles.input, { borderColor: colors.border, color: colors.textPrimary }]}
-                placeholder="WPA2"
+                value={d.password || ''} onChangeText={(t) => onUpdateData({ password: t })}
+                secureTextEntry />
+            </Field>
+            <Field label="Security (WPA2 / WPA3 / WEP / None)" colors={colors}>
+              <TextInput style={inputStyle} placeholder="WPA2"
                 placeholderTextColor={colors.textTertiary}
-                value={(payloadData as any).security || ''}
-                onChangeText={(text) => onUpdateData({ security: text as any })}
-              />
-            </View>
+                value={d.security || ''} onChangeText={(t) => onUpdateData({ security: t as any })} />
+            </Field>
           </>
         );
-
+      case 'mime':
+        return (
+          <>
+            <Field label="MIME type" colors={colors}>
+              <TextInput style={inputStyle} placeholder="application/json"
+                placeholderTextColor={colors.textTertiary}
+                value={d.mimeType || ''} onChangeText={(t) => onUpdateData({ mimeType: t })}
+                autoCapitalize="none" />
+            </Field>
+            <Field label="Data" colors={colors}>
+              <TextInput style={[textAreaStyle, { fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' }]}
+                multiline numberOfLines={4} placeholder='{"key": "value"}'
+                placeholderTextColor={colors.textTertiary}
+                value={d.data || ''} onChangeText={(t) => onUpdateData({ data: t })} />
+            </Field>
+          </>
+        );
       case 'raw':
         return (
-          <View style={styles.fieldGroup}>
-            <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Hex bytes</Text>
-            <TextInput
-              style={[styles.textArea, { borderColor: colors.border, color: colors.textPrimary, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' }]}
-              multiline
-              numberOfLines={4}
-              placeholder="D1 01 0E 54 02 65 6E..."
+          <Field label="Hex bytes" colors={colors}>
+            <TextInput style={[textAreaStyle, { fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' }]}
+              multiline numberOfLines={4} placeholder="D1 01 0E 54 02 65 6E…"
               placeholderTextColor={colors.textTertiary}
-              value={(payloadData as any).hex || ''}
-              onChangeText={(text) => onUpdateData({ hex: text })}
-            />
-          </View>
+              value={(payloadData as any).hex || ''} onChangeText={(t) => onUpdateData({ hex: t })} />
+          </Field>
         );
-
       default:
         return null;
     }
   };
 
+  const typeLabel: Record<PayloadType, string> = {
+    text: 'Text', url: 'URL', vcard: 'vCard contact',
+    mime: 'Custom MIME', wifi: 'Wi-Fi credentials', raw: 'Raw bytes',
+  };
+
   return (
-    <View style={styles.container}>
-      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
-        <Text style={[styles.title, { color: colors.textPrimary }]}>
-          {payloadType === 'text' && 'Text payload'}
-          {payloadType === 'url' && 'URL payload'}
-          {payloadType === 'vcard' && 'vCard contact'}
-          {payloadType === 'mime' && 'Custom MIME type'}
-          {payloadType === 'wifi' && 'WiFi credentials'}
-          {payloadType === 'raw' && 'Raw bytes'}
-        </Text>
-        
-        {renderFields()}
-        
-        <ByteCountBar
-          bytes={payloadSize.bytes}
-          maxSize={payloadSize.maxSize}
-          percentage={payloadSize.percentage}
-        />
-      </ScrollView>
-      
-      <View style={[styles.bottomBar, { borderTopColor: colors.border }]}>
-        <TouchableOpacity style={[styles.button, styles.secondaryButton]} onPress={onBack}>
-          <Text style={[styles.buttonText, { color: colors.textSecondary }]}>Back</Text>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <View style={styles.header}>
+        <TouchableOpacity onPress={onBack} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <Text style={[styles.backText, { color: colors.textSecondary }]}>← Back</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={[styles.button, styles.primaryButton, { backgroundColor: colors.info }]} onPress={onContinue}>
-          <Text style={[styles.buttonText, { color: '#fff' }]}>Continue</Text>
+        <Text style={[styles.heading, { color: colors.textPrimary }]}>{typeLabel[payloadType]}</Text>
+      </View>
+
+      <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
+        <View style={styles.fields}>
+          {renderFields()}
+          <ByteCountBar bytes={payloadSize.bytes} maxSize={payloadSize.maxSize} percentage={payloadSize.percentage} />
+        </View>
+      </ScrollView>
+
+      <View style={[styles.bottomBar, { borderTopColor: colors.border, backgroundColor: colors.background }]}>
+        <TouchableOpacity
+          style={[styles.ctaButton, { backgroundColor: colors.accent }]}
+          onPress={onContinue}
+          activeOpacity={0.85}
+        >
+          <Text style={[styles.ctaText, { color: colors.accentText }]}>{continueLabel}</Text>
+          <Text style={[styles.ctaArrow, { color: colors.accentText }]}>→</Text>
         </TouchableOpacity>
       </View>
     </View>
   );
 };
 
+function Field({ label, children, colors }: { label: string; children: React.ReactNode; colors: any }) {
+  return (
+    <View style={styles.fieldGroup}>
+      <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>{label}</Text>
+      {children}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
+  container: { flex: 1 },
+  header: { paddingHorizontal: 20, paddingTop: 20, paddingBottom: 4 },
+  backText: { fontSize: 14, fontWeight: '500', marginBottom: 12 },
+  heading: { fontSize: 32, fontWeight: '700', letterSpacing: -0.8, marginBottom: 4 },
+  scroll: { flex: 1 },
+  fields: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16 },
+  fieldGroup: { marginBottom: 18 },
+  fieldLabel: { fontSize: 12, fontWeight: '600', letterSpacing: 0.2, marginBottom: 8, textTransform: 'uppercase' },
+  input: { borderWidth: 0.5, borderRadius: 12, padding: 14, fontSize: 15 },
+  textArea: { borderWidth: 0.5, borderRadius: 12, padding: 14, fontSize: 14, textAlignVertical: 'top', minHeight: 90 },
+  bottomBar: { padding: 16, borderTopWidth: 0.5 },
+  ctaButton: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingVertical: 18, paddingHorizontal: 24, borderRadius: 50,
   },
-  content: {
-    flex: 1,
-    padding: 16,
-  },
-  title: {
-    fontSize: 14,
-    fontWeight: '500',
-    marginBottom: 16,
-  },
-  fieldGroup: {
-    marginBottom: 16,
-  },
-  fieldLabel: {
-    fontSize: 12,
-    fontWeight: '500',
-    marginBottom: 6,
-  },
-  input: {
-    borderWidth: 0.5,
-    borderRadius: 8,
-    padding: 10,
-    fontSize: 13,
-  },
-  textArea: {
-    borderWidth: 0.5,
-    borderRadius: 8,
-    padding: 10,
-    fontSize: 12,
-    textAlignVertical: 'top',
-    minHeight: 80,
-  },
-  bottomBar: {
-    flexDirection: 'row',
-    padding: 12,
-    borderTopWidth: 0.5,
-    gap: 8,
-  },
-  button: {
-    flex: 1,
-    padding: 12,
-    borderRadius: 10,
-    alignItems: 'center',
-  },
-  primaryButton: {
-    backgroundColor: '#378ADD',
-  },
-  secondaryButton: {
-    backgroundColor: 'transparent',
-    borderWidth: 0.5,
-    borderColor: '#E5E5E5',
-  },
-  buttonText: {
-    fontSize: 13,
-    fontWeight: '500',
-  },
+  ctaText: { fontSize: 16, fontWeight: '600' },
+  ctaArrow: { fontSize: 18 },
 });

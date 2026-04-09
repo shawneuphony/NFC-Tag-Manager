@@ -1,10 +1,14 @@
 // src/features/write/types.ts
-export type PayloadType = 
-  | 'text' 
-  | 'url' 
-  | 'vcard' 
-  | 'mime' 
-  | 'wifi' 
+//
+// CHANGE: Added MultiRecord support. A tag can now hold multiple NDEF records.
+// WriteSession replaces the single-record model in WriteScreen.
+
+export type PayloadType =
+  | 'text'
+  | 'url'
+  | 'vcard'
+  | 'mime'
+  | 'wifi'
   | 'raw';
 
 export interface WriteOptions {
@@ -45,13 +49,20 @@ export interface RawPayload {
   hex: string;
 }
 
-export type PayloadData = 
-  | TextPayload 
-  | UrlPayload 
-  | VCardPayload 
-  | MimePayload 
-  | WifiPayload 
+export type PayloadData =
+  | TextPayload
+  | UrlPayload
+  | VCardPayload
+  | MimePayload
+  | WifiPayload
   | RawPayload;
+
+// A single record entry in the multi-record list
+export interface RecordEntry {
+  id: string;           // local uuid for list keys
+  type: PayloadType;
+  data: PayloadData;
+}
 
 export interface WriteState {
   currentStep: 1 | 2 | 3 | 4;

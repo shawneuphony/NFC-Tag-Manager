@@ -1,13 +1,13 @@
-// FIX: NFCService is now loaded lazily via require() instead of a static import.
-// A static import causes react-native-nfc-manager to be required at bundle load
-// time, which calls `new NativeEventEmitter(NativeModules.NfcManager)` before
-// the native module is confirmed present — crashing the app immediately on launch.
-// The lazy getter below is safe because the native module check in NFCProvider
-// runs first; by the time any write is triggered, the module is confirmed available.
-import { NdefEncoder, WritePayload } from '@/src/lib/nfc/NdefEncoder';
-import { useCallback, useRef, useState } from 'react';
-import type NFCServiceType from '@/src/lib/nfc/NFCService';
+// src/features/write/hooks/useWriteFlow.ts
+//
+// CHANGE: startWrite now accepts RecordEntry[] for multi-record writes.
+// Single-record writes are still supported by passing a one-item array.
 
+import type { RecordEntry } from '@/src/features/write/types';
+import { NdefEncoder } from '@/src/lib/nfc/NdefEncoder';
+import { useCallback, useRef, useState } from 'react';
+
+import type NFCServiceType from '@/src/lib/nfc/NFCService';
 const getNFCService = (): typeof NFCServiceType =>
   require('@/src/lib/nfc/NFCService').default;
 
@@ -24,15 +24,13 @@ export function useWriteFlow() {
     error: null,
   });
 
-  // Store last payload in a ref so "Write Same Payload" never has stale closure issues
-  const lastPayloadRef = useRef<WritePayload | null>(null);
+  const lastEntriesRef = useRef<RecordEntry[] | null>(null);
 
-  const _doWrite = useCallback(async (payload: WritePayload): Promise<boolean> => {
-    lastPayloadRef.current = payload;
-    // 'waiting' = NFC stack is active, blocking until user taps tag
+  const _doWrite = useCallback(async (entries: RecordEntry[]): Promise<boolean> => {
+    lastEntriesRef.current = entries;
     setState({ status: 'waiting', error: null });
     try {
-      const records = NdefEncoder.encodePayload(payload);
+      const records = NdefEncoder.encodeMultiple(entries);
       await getNFCService().writeNdef(records);
       setState({ status: 'success', error: null });
       return true;
@@ -44,18 +42,14 @@ export function useWriteFlow() {
   }, []);
 
   const startWrite = useCallback(
-    (payload: WritePayload) => _doWrite(payload),
+    (entries: RecordEntry[]) => _doWrite(entries),
     [_doWrite],
   );
 
-  /**
-   * Re-runs the write with the exact same payload as the previous write.
-   * Powers the "Write Same Payload" button on the success screen.
-   */
   const writeSamePayload = useCallback(async (): Promise<boolean> => {
-    const payload = lastPayloadRef.current;
-    if (!payload) return false;
-    return _doWrite(payload);
+    const entries = lastEntriesRef.current;
+    if (!entries) return false;
+    return _doWrite(entries);
   }, [_doWrite]);
 
   const cancelWrite = useCallback(async () => {

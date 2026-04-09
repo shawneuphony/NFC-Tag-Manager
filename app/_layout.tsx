@@ -8,18 +8,17 @@ import { Buffer } from 'buffer';
 global.Buffer = Buffer;
 
 import { Stack } from 'expo-router';
+import { RoleProvider } from '../src/lib/auth/RoleContext';
 import { NFCProvider } from '../src/lib/nfc/NFCProvider';
 
 export default function RootLayout() {
   return (
-    <NFCProvider>
-      <Stack
-        screenOptions={{
-          headerShown: false,
-        }}
-      >
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-      </Stack>
-    </NFCProvider>
+    <RoleProvider>
+      <NFCProvider>
+        <Stack screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        </Stack>
+      </NFCProvider>
+    </RoleProvider>
   );
 }
